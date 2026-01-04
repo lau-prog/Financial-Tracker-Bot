@@ -1,0 +1,446 @@
+{
+  "name": "Financial Tracker Bot",
+  "nodes": [
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "id": "98256a1b-faf3-4178-b36e-0398039558a8",
+      "name": "Telegram Trigger",
+      "webhookId": "c8d0b8d1-8252-4591-92d3-b74b6e54df05",
+      "credentials": {
+        "telegramApi": {
+          "id": "eD8yRM9AXXR92ejh",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "edaa1009-0ba7-4156-8654-dd90b31904aa",
+              "leftValue": "={{ $json.message.photo.length }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "or"
+        },
+        "looseTypeValidation": true,
+        "options": {
+          "ignoreCase": true
+        }
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        208,
+        0
+      ],
+      "id": "914835fe-2b65-4cd0-98de-51294f94ee1a",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.message.chat.id }}",
+        "text": "Please send a photo of your receipt",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        416,
+        96
+      ],
+      "id": "84b27fff-7f23-4526-ab7a-602f187b2e4d",
+      "name": "Send a text message",
+      "webhookId": "dd113d16-9c81-4146-89e2-4028e9681d50",
+      "credentials": {
+        "telegramApi": {
+          "id": "eD8yRM9AXXR92ejh",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Telegram sends photos in multiple resolutions\n// We want the largest one (last item in array)\nconst photos = $json.message.photo;\n\nif (photos && photos.length > 0) {\n  // Get the highest resolution photo (last in array)\n  const largestPhoto = photos[photos.length - 1];\n  \n  return {\n    json: {\n      file_id: largestPhoto.file_id,\n      file_size: largestPhoto.file_size,\n      chat_id: $json.message.chat.id\n    }\n  };\n} else {\n  // Handle documents (PDFs or uncompressed images)\n  const document = $json.message.document;\n  \n  return {\n    json: {\n      file_id: document.file_id,\n      file_size: document.file_size,\n      mime_type: document.mime_type,\n      chat_id: $json.message.chat.id\n    }\n  };\n}\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        416,
+        -80
+      ],
+      "id": "94b039c5-e105-4603-929e-e74da86dfb7c",
+      "name": "Extract file ID"
+    },
+    {
+      "parameters": {
+        "resource": "file",
+        "fileId": "={{ $json.file_id }}",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        624,
+        -80
+      ],
+      "id": "53e7c12c-3f6f-4b59-a6cc-2c02303c2367",
+      "name": "Get a file",
+      "webhookId": "4f52618c-46c8-4885-8be8-5019c6547e68",
+      "credentials": {
+        "telegramApi": {
+          "id": "eD8yRM9AXXR92ejh",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "image",
+        "operation": "analyze",
+        "modelId": {
+          "__rl": true,
+          "value": "models/gemini-2.5-flash",
+          "mode": "list",
+          "cachedResultName": "models/gemini-2.5-flash"
+        },
+        "text": "Extract receipt information and return ONLY valid JSON (no markdown, no code blocks).\n\nRequired fields:\n- merchant_name: Store/vendor name\n- receipt_date: Date in YYYY-MM-DD format\n- total_amount: Total as a number (no currency symbols)\n- currency: 3-letter code (EUR, USD, GBP, etc.)\n- items: Array of {name, price, quantity}\n- tax_amount: Tax as number (or 0 if not visible)\n- payment_method: \"cash\", \"card\", or \"unknown\"\n- category: MUST be exactly one of: \"groceries\", \"dining\", \"fuel\", \"transport\", \"shopping\", \"utilities\", \"healthcare\", \"entertainment\", \"other\"\n- confidence: \"high\", \"medium\", or \"low\" based on image quality\n\nReturn raw JSON only, no explanations.\n",
+        "inputType": "binary",
+        "simplify": false,
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1.1,
+      "position": [
+        832,
+        -80
+      ],
+      "id": "eb1b332c-85cf-4c87-a529-3b44d6edf209",
+      "name": "Analyze an image",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "Z7TENSKuJzmcLeJl",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Extract text from Gemini's response\nconst aiResponse = $input.first().json;\nlet aiText = aiResponse.candidates?.[0]?.content?.parts?.[0]?.text || '';\n\nif (!aiText) {\n  throw new Error('No response from Gemini');\n}\n\n// Remove markdown code blocks (```json ... ```)\nif (aiText.includes('```')) {\n  aiText = aiText.split('```')[1]; // Get content between code blocks\n  aiText = aiText.replace(/^json\\s*/i, ''); // Remove 'json' language tag\n  aiText = aiText.trim();\n}\n\n// Parse JSON\nlet receiptData = {};\ntry {\n  receiptData = JSON.parse(aiText);\n} catch (e) {\n  throw new Error('Failed to parse JSON: ' + aiText.substring(0, 100));\n}\n\n// Validate required fields\nif (!receiptData.merchant_name || !receiptData.total_amount) {\n  throw new Error('Missing required fields in OCR response');\n}\n\n// Add metadata\nreceiptData.processed_at = new Date().toISOString();\nreceiptData.chat_id = $('Telegram Trigger').first().json.message.chat.id;\nreceiptData.needs_review = receiptData.confidence === 'low' || receiptData.total_amount > 500;\n\nreturn { json: receiptData };\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1040,
+        -80
+      ],
+      "id": "a72b7a93-c37a-4540-a4ea-1ead05148869",
+      "name": "Parse Receipt Data"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Telegram Trigger').first().json.message.chat.id }}\n",
+        "text": "=✅ *Receipt saved!*  📍 {{ $('Parse Receipt Data').first().json.merchant_name }} 💶 {{ $('Parse Receipt Data').first().json.total_amount }} {{ $('Parse Receipt Data').first().json.currency }} 📅 {{ $('Parse Receipt Data').first().json.receipt_date }} 🏷️ {{ $('Parse Receipt Data').first().json.category }}",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1456,
+        -80
+      ],
+      "id": "5dbff455-9d2c-42c2-a673-7695957092ef",
+      "name": "Send a text message1",
+      "webhookId": "ff7a0778-3649-440a-b97d-d5ba6ff97fc7",
+      "credentials": {
+        "telegramApi": {
+          "id": "eD8yRM9AXXR92ejh",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "https://docs.google.com/spreadsheets/d/1PisBDndV1OKdU2KZgWiDyhu8L-GujK-ZUDmpO473dGc/edit?gid=0#gid=0",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sheet1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1PisBDndV1OKdU2KZgWiDyhu8L-GujK-ZUDmpO473dGc/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Date": "={{ $json.receipt_date }}",
+            "Merchant": "={{ $json.merchant_name }}",
+            "Amount": "={{ $json.total_amount }}",
+            "Currency": "={{ $json.currency }}",
+            "Category": "={{ $json.category }}",
+            "Items": "={{ JSON.stringify($json.items) }}",
+            "Tax": "={{ $json.tax_amount }}",
+            "Payment": "={{ $json.payment_method }}",
+            "Confidence": "={{ $json.confidence }}",
+            "Processed At": "={{ $json.processed_at }}",
+            "Chat ID": "={{ $('Telegram Trigger').first().json.message.chat.id }}"
+          },
+          "matchingColumns": [
+            "Date"
+          ],
+          "schema": [
+            {
+              "id": "Date",
+              "displayName": "Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Merchant",
+              "displayName": "Merchant",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Amount",
+              "displayName": "Amount",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Currency",
+              "displayName": "Currency",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Category",
+              "displayName": "Category",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Items",
+              "displayName": "Items",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Tax",
+              "displayName": "Tax",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Payment",
+              "displayName": "Payment",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Confidence",
+              "displayName": "Confidence",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Processed At",
+              "displayName": "Processed At",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Chat ID",
+              "displayName": "Chat ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "cellFormat": "USER_ENTERED"
+        }
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1248,
+        -80
+      ],
+      "id": "a0cfa91c-b61f-4a38-98b2-6bac1c6417f8",
+      "name": "Append row in sheet",
+      "credentials": {
+        "googleApi": {
+          "id": "WXM3XKKkr8DNwH5b",
+          "name": "Google Sheets account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Telegram Trigger": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Extract file ID",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send a text message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract file ID": {
+      "main": [
+        [
+          {
+            "node": "Get a file",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get a file": {
+      "main": [
+        [
+          {
+            "node": "Analyze an image",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analyze an image": {
+      "main": [
+        [
+          {
+            "node": "Parse Receipt Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Receipt Data": {
+      "main": [
+        [
+          {
+            "node": "Append row in sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append row in sheet": {
+      "main": [
+        [
+          {
+            "node": "Send a text message1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": false
+  },
+  "versionId": "5b48eac8-9243-47c5-a676-2e968b43b9f6",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "4f5ae14f60cab589d4d537320aefbc176f5340bb1063408aca1612ccc393433d"
+  },
+  "id": "PPXFJZ2z2IvFybKf",
+  "tags": []
+}
